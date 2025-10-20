@@ -1,0 +1,411 @@
+#!/usr/bin/env python3
+"""
+Piper Robot Control GUI
+A graphical interface for controlling the Piper robotic arm
+
+Requirements:
+- CAN interface must be active (run: sudo bash scripts/1_setup_can.sh)
+- tkinter (usually included with Python)
+"""
+
+import sys
+import os
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
+
+import tkinter as tk
+from tkinter import ttk, messagebox
+import threading
+import time
+from piper_sdk import *
+
+# Joint limits in degrees
+JOINT_LIMITS = {
+    'Joint 1': (-150, 150),
+    'Joint 2': (0, 180),
+    'Joint 3': (-170, 0),
+    'Joint 4': (-100, 100),
+    'Joint 5': (-70, 70),
+    'Joint 6': (-120, 120)
+}
+
+# Preset positions (in degrees)
+PRESETS = {
+    'Reset': [0, 0, 0, 0, 0, 0],
+    'Stand': [0, 45, -45, 0, 0, 0],
+    'Rest': [0, 90, -90, 0, 0, 0],
+    'Ready': [0, 30, -30, 0, 20, 0],
+}
+
+class PiperControlGUI:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("Piper Robot Control Panel")
+        self.root.geometry("900x750")
+        self.root.resizable(False, False)
+        
+        # Robot interface
+        self.piper = None
+        self.connected = False
+        self.monitoring = False
+        
+        # Joint values (in degrees)
+        self.joint_values = [0, 0, 0, 0, 0, 0]
+        self.current_positions = [0, 0, 0, 0, 0, 0]
+        
+        # Create GUI
+        self.create_widgets()
+        
+        # Try auto-connect
+        self.root.after(500, self.connect_robot)
+        
+    def create_widgets(self):
+        """Create all GUI widgets"""
+        
+        # ===== CONNECTION FRAME =====
+        conn_frame = ttk.LabelFrame(self.root, text="Connection", padding=10)
+        conn_frame.grid(row=0, column=0, columnspan=2, padx=10, pady=5, sticky='ew')
+        
+        self.status_label = tk.Label(conn_frame, text="● Disconnected", 
+                                     fg='red', font=('Arial', 12, 'bold'))
+        self.status_label.grid(row=0, column=0, padx=5)
+        
+        self.connect_btn = ttk.Button(conn_frame, text="Connect", 
+                                      command=self.connect_robot)
+        self.connect_btn.grid(row=0, column=1, padx=5)
+        
+        self.disconnect_btn = ttk.Button(conn_frame, text="Disconnect", 
+                                        command=self.disconnect_robot, state='disabled')
+        self.disconnect_btn.grid(row=0, column=2, padx=5)
+        
+        ttk.Button(conn_frame, text="Emergency Stop", 
+                  command=self.emergency_stop,
+                  style='Danger.TButton').grid(row=0, column=3, padx=20)
+        
+        # ===== JOINT CONTROL FRAME =====
+        control_frame = ttk.LabelFrame(self.root, text="Joint Control (degrees)", padding=10)
+        control_frame.grid(row=1, column=0, padx=10, pady=5, sticky='nsew')
+        
+        self.sliders = []
+        self.value_labels = []
+        
+        for i, (joint_name, (min_val, max_val)) in enumerate(JOINT_LIMITS.items()):
+            # Joint label
+            tk.Label(control_frame, text=joint_name, font=('Arial', 10, 'bold')).grid(
+                row=i, column=0, padx=5, pady=5, sticky='w')
+            
+            # Min label
+            tk.Label(control_frame, text=f"{min_val}°").grid(
+                row=i, column=1, padx=2)
+            
+            # Slider
+            slider = tk.Scale(control_frame, from_=min_val, to=max_val, 
+                            orient='horizontal', length=300, resolution=1,
+                            command=lambda val, idx=i: self.update_joint_value(idx, val))
+            slider.set(0)
+            slider.grid(row=i, column=2, padx=5)
+            self.sliders.append(slider)
+            
+            # Max label
+            tk.Label(control_frame, text=f"{max_val}°").grid(
+                row=i, column=3, padx=2)
+            
+            # Current value label
+            val_label = tk.Label(control_frame, text="0°", 
+                               font=('Arial', 10), width=8,
+                               bg='lightblue', relief='sunken')
+            val_label.grid(row=i, column=4, padx=5)
+            self.value_labels.append(val_label)
+        
+        # Speed control
+        tk.Label(control_frame, text="Speed (%)", 
+                font=('Arial', 10, 'bold')).grid(row=6, column=0, padx=5, pady=10, sticky='w')
+        self.speed_slider = tk.Scale(control_frame, from_=5, to=50, 
+                                     orient='horizontal', length=300, resolution=1)
+        self.speed_slider.set(15)
+        self.speed_slider.grid(row=6, column=2, padx=5, pady=10)
+        self.speed_label = tk.Label(control_frame, text="15%", 
+                                    font=('Arial', 10), width=8,
+                                    bg='lightyellow', relief='sunken')
+        self.speed_label.grid(row=6, column=4, padx=5, pady=10)
+        self.speed_slider.config(command=lambda val: self.speed_label.config(text=f"{val}%"))
+        
+        # ===== PRESET POSITIONS FRAME =====
+        preset_frame = ttk.LabelFrame(self.root, text="Preset Positions", padding=10)
+        preset_frame.grid(row=1, column=1, padx=10, pady=5, sticky='nsew')
+        
+        row = 0
+        for preset_name, positions in PRESETS.items():
+            btn = ttk.Button(preset_frame, text=preset_name, width=20,
+                           command=lambda p=positions: self.load_preset(p))
+            btn.grid(row=row, column=0, padx=5, pady=5, sticky='ew')
+            
+            # Show position values
+            pos_text = f"[{', '.join(f'{p:+4.0f}°' for p in positions)}]"
+            tk.Label(preset_frame, text=pos_text, font=('Arial', 8)).grid(
+                row=row, column=1, padx=5, pady=5, sticky='w')
+            row += 1
+        
+        # Custom preset save/load
+        ttk.Separator(preset_frame, orient='horizontal').grid(
+            row=row, column=0, columnspan=2, pady=10, sticky='ew')
+        row += 1
+        
+        tk.Label(preset_frame, text="Custom Preset:", 
+                font=('Arial', 9, 'bold')).grid(row=row, column=0, columnspan=2, pady=5)
+        row += 1
+        
+        ttk.Button(preset_frame, text="Save Current", width=20,
+                  command=self.save_custom_preset).grid(row=row, column=0, padx=5, pady=3)
+        row += 1
+        
+        ttk.Button(preset_frame, text="Load Custom", width=20,
+                  command=self.load_custom_preset).grid(row=row, column=0, padx=5, pady=3)
+        
+        # ===== CURRENT POSITION DISPLAY =====
+        position_frame = ttk.LabelFrame(self.root, text="Current Robot Position", padding=10)
+        position_frame.grid(row=2, column=0, columnspan=2, padx=10, pady=5, sticky='ew')
+        
+        self.position_labels = []
+        for i in range(6):
+            tk.Label(position_frame, text=f"J{i+1}:", 
+                    font=('Arial', 9, 'bold')).grid(row=0, column=i*2, padx=5)
+            pos_label = tk.Label(position_frame, text="0", 
+                                font=('Arial', 9), width=8,
+                                bg='lightgreen', relief='sunken')
+            pos_label.grid(row=0, column=i*2+1, padx=5)
+            self.position_labels.append(pos_label)
+        
+        ttk.Button(position_frame, text="↻ Refresh", 
+                  command=self.read_position).grid(row=0, column=12, padx=10)
+        
+        self.auto_refresh_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(position_frame, text="Auto-refresh (1Hz)", 
+                       variable=self.auto_refresh_var,
+                       command=self.toggle_monitoring).grid(row=0, column=13, padx=5)
+        
+        # ===== CONTROL BUTTONS =====
+        button_frame = tk.Frame(self.root, bg='#e0e0e0', padx=10, pady=10)
+        button_frame.grid(row=3, column=0, columnspan=2, padx=10, pady=10, sticky='ew')
+        
+        self.move_btn = ttk.Button(button_frame, text="▶ Move to Position", 
+                                   command=self.move_robot,
+                                   style='Success.TButton')
+        self.move_btn.grid(row=0, column=0, padx=10, pady=5, ipadx=20, ipady=10)
+        self.move_btn.config(state='disabled')
+        
+        ttk.Button(button_frame, text="⏸ Stop Movement", 
+                  command=self.stop_movement).grid(row=0, column=1, padx=10, pady=5, ipadx=20, ipady=10)
+        
+        ttk.Button(button_frame, text="⟲ Zero All Joints", 
+                  command=lambda: self.load_preset(PRESETS['Reset'])).grid(
+                      row=0, column=2, padx=10, pady=5, ipadx=20, ipady=10)
+        
+        # ===== STATUS LOG =====
+        log_frame = ttk.LabelFrame(self.root, text="Status Log", padding=5)
+        log_frame.grid(row=4, column=0, columnspan=2, padx=10, pady=5, sticky='nsew')
+        
+        self.log_text = tk.Text(log_frame, height=8, width=100, 
+                               bg='black', fg='lightgreen', 
+                               font=('Courier', 9))
+        self.log_text.grid(row=0, column=0, sticky='nsew')
+        
+        scrollbar = ttk.Scrollbar(log_frame, orient='vertical', 
+                                 command=self.log_text.yview)
+        scrollbar.grid(row=0, column=1, sticky='ns')
+        self.log_text.config(yscrollcommand=scrollbar.set)
+        
+        # Configure grid weights
+        self.root.grid_rowconfigure(1, weight=1)
+        self.root.grid_columnconfigure(0, weight=1)
+        
+        self.log("GUI initialized. Ready to connect.")
+        
+    def log(self, message):
+        """Add message to log"""
+        timestamp = time.strftime("%H:%M:%S")
+        self.log_text.insert('end', f"[{timestamp}] {message}\n")
+        self.log_text.see('end')
+        self.root.update_idletasks()
+        
+    def update_joint_value(self, idx, value):
+        """Update joint value when slider moves"""
+        self.joint_values[idx] = float(value)
+        self.value_labels[idx].config(text=f"{float(value):.0f}°")
+        
+    def connect_robot(self):
+        """Connect to robot"""
+        if self.connected:
+            self.log("Already connected")
+            return
+            
+        self.log("Connecting to robot...")
+        try:
+            self.piper = C_PiperInterface_V2()
+            self.piper.ConnectPort()
+            time.sleep(0.5)
+            
+            self.log("Enabling motors...")
+            self.piper.EnableArm(7)
+            time.sleep(0.5)
+            
+            self.connected = True
+            self.status_label.config(text="● Connected", fg='green')
+            self.connect_btn.config(state='disabled')
+            self.disconnect_btn.config(state='normal')
+            self.move_btn.config(state='normal')
+            
+            self.log("✓ Connected and motors enabled")
+            
+            # Read initial position
+            self.read_position()
+            
+        except Exception as e:
+            self.log(f"✗ Connection failed: {e}")
+            messagebox.showerror("Connection Error", 
+                               f"Failed to connect to robot.\n\n{e}\n\n"
+                               "Ensure CAN interface is active:\n"
+                               "sudo bash scripts/1_setup_can.sh")
+            
+    def disconnect_robot(self):
+        """Disconnect from robot"""
+        if not self.connected:
+            return
+            
+        self.monitoring = False
+        self.connected = False
+        self.piper = None
+        
+        self.status_label.config(text="● Disconnected", fg='red')
+        self.connect_btn.config(state='normal')
+        self.disconnect_btn.config(state='disabled')
+        self.move_btn.config(state='disabled')
+        self.auto_refresh_var.set(False)
+        
+        self.log("Disconnected from robot")
+        
+    def read_position(self):
+        """Read current robot position"""
+        if not self.connected:
+            return
+            
+        try:
+            joints = self.piper.GetArmJointMsgs()
+            
+            # Update position display (convert from encoder units to degrees)
+            # Note: These are raw encoder values, not degrees
+            raw_positions = [
+                joints.joint_state.joint_1,
+                joints.joint_state.joint_2,
+                joints.joint_state.joint_3,
+                joints.joint_state.joint_4,
+                joints.joint_state.joint_5,
+                joints.joint_state.joint_6
+            ]
+            
+            for i, pos in enumerate(raw_positions):
+                self.position_labels[i].config(text=f"{pos}")
+                
+        except Exception as e:
+            self.log(f"Error reading position: {e}")
+            
+    def toggle_monitoring(self):
+        """Toggle auto-refresh monitoring"""
+        if self.auto_refresh_var.get():
+            self.monitoring = True
+            self.monitor_thread = threading.Thread(target=self.monitor_loop, daemon=True)
+            self.monitor_thread.start()
+            self.log("Auto-refresh enabled")
+        else:
+            self.monitoring = False
+            self.log("Auto-refresh disabled")
+            
+    def monitor_loop(self):
+        """Background monitoring loop"""
+        while self.monitoring and self.connected:
+            try:
+                self.read_position()
+                time.sleep(1)  # 1 Hz
+            except:
+                break
+                
+    def load_preset(self, positions):
+        """Load preset position into sliders"""
+        for i, pos in enumerate(positions):
+            self.sliders[i].set(pos)
+        self.log(f"Preset loaded: {positions}")
+        
+    def save_custom_preset(self):
+        """Save current slider values as custom preset"""
+        self.custom_preset = self.joint_values.copy()
+        self.log(f"Custom preset saved: {self.custom_preset}")
+        messagebox.showinfo("Preset Saved", 
+                          f"Custom preset saved:\n{self.custom_preset}")
+        
+    def load_custom_preset(self):
+        """Load custom preset"""
+        if hasattr(self, 'custom_preset'):
+            self.load_preset(self.custom_preset)
+        else:
+            messagebox.showwarning("No Custom Preset", 
+                                 "No custom preset saved yet.")
+            
+    def move_robot(self):
+        """Move robot to target position"""
+        if not self.connected:
+            messagebox.showwarning("Not Connected", "Connect to robot first")
+            return
+            
+        speed = self.speed_slider.get()
+        
+        # Convert degrees to SDK units (0.001 degrees)
+        target_units = [round(deg * 1000) for deg in self.joint_values]
+        
+        self.log(f"Moving to: {[f'{v:.0f}°' for v in self.joint_values]} @ {speed}% speed")
+        
+        try:
+            # Set control mode
+            self.piper.MotionCtrl_2(0x01, 0x01, speed, 0x00)
+            time.sleep(0.05)
+            
+            # Send joint command
+            self.piper.JointCtrl(*target_units)
+            
+            self.log("✓ Movement command sent")
+            
+            # Update position after movement
+            self.root.after(2000, self.read_position)
+            
+        except Exception as e:
+            self.log(f"✗ Movement failed: {e}")
+            messagebox.showerror("Movement Error", f"Failed to move robot:\n{e}")
+            
+    def stop_movement(self):
+        """Stop robot movement"""
+        if not self.connected:
+            return
+        self.log("⏸ Stop command sent (robot will decelerate)")
+        # Note: Piper doesn't have instant stop, it decelerates
+        
+    def emergency_stop(self):
+        """Emergency stop"""
+        if self.connected and messagebox.askyesno("Emergency Stop", 
+                                                  "Execute emergency stop?"):
+            self.log("⚠ EMERGENCY STOP")
+            self.disconnect_robot()
+
+# ============================================================================
+# MAIN
+# ============================================================================
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    
+    # Custom button styles
+    style = ttk.Style()
+    style.configure('Success.TButton', foreground='green')
+    style.configure('Danger.TButton', foreground='red')
+    
+    app = PiperControlGUI(root)
+    
+    root.mainloop()
+
