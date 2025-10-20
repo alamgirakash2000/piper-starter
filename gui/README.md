@@ -9,6 +9,7 @@ A graphical user interface for controlling the Piper robotic arm with real-time 
 - **Angle Limits**: Sliders automatically constrained to safe joint limits
 - **Real-time Values**: See target angles before moving
 - **Speed Control**: Adjust movement speed from 5% to 50%
+- **⚡ Live Control Mode**: Robot moves in real-time as you adjust sliders (NEW!)
 
 ### Preset Positions
 - **Reset**: All joints to 0° (home position)
@@ -55,10 +56,18 @@ python3 gui/robot_control_gui.py
    - Wait for "Connected" status (green)
    - Motors will automatically enable
 
-2. **Control Joints**
+2. **Choose Control Mode**
+   
+   **Option A: Manual Mode (Default)**
    - Move sliders to desired angles
    - Adjust speed if needed
-   - Click "▶ Move to Position"
+   - Click "▶ Move to Position" to execute
+   
+   **Option B: Live Control Mode ⚡ (Real-time)**
+   - Enable "⚡ Live Control Mode" checkbox
+   - Robot moves immediately as you adjust sliders
+   - Great for fine-tuning positions
+   - Disable when done
 
 3. **Use Presets**
    - Click any preset button (Reset, Stand, Rest, Ready)
@@ -136,13 +145,29 @@ The current position display shows encoder values from the robot. These are inte
 - **Gradual Changes**: Make incremental position changes, not large jumps
 - **Monitor Movement**: Watch robot during movement execution
 
+## Control Modes Explained
+
+### Manual Mode (Default)
+- Set all joint angles with sliders
+- Click "Move to Position" to execute
+- Robot moves smoothly to target position
+- **Best for**: Precise positioning, complex movements
+
+### Live Control Mode ⚡
+- Enable checkbox: "⚡ Live Control Mode"
+- Robot responds immediately to slider changes
+- Continuous real-time control at 10 Hz update rate
+- **Best for**: Fine-tuning, teaching positions, dynamic control
+- **Warning**: Start with low speed (10-15%) in live mode
+
 ## Tips
 
 1. **Smooth Movements**: Use speeds between 15-25% for smooth operation
 2. **Test First**: Try preset positions before custom movements
-3. **Save Often**: Save useful custom presets for repeated tasks
+3. **Live Mode**: Start with low speed and small movements when using live control
 4. **Auto-refresh**: Enable when tuning positions to see real-time feedback
 5. **Intermediate Positions**: Move to preset positions before large movements
+6. **Teaching Mode**: Use live control with auto-refresh for position teaching
 
 ## Keyboard Shortcuts
 

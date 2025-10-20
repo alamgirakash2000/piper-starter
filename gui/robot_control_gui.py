@@ -47,10 +47,13 @@ class PiperControlGUI:
         self.piper = None
         self.connected = False
         self.monitoring = False
+        self.live_control_thread = None
+        self.position_changed = False
         
         # Joint values (in degrees)
         self.joint_values = [0, 0, 0, 0, 0, 0]
         self.current_positions = [0, 0, 0, 0, 0, 0]
+        self.last_sent_values = [0, 0, 0, 0, 0, 0]
         
         # Create GUI
         self.create_widgets()
@@ -129,6 +132,16 @@ class PiperControlGUI:
         self.speed_label.grid(row=6, column=4, padx=5, pady=10)
         self.speed_slider.config(command=lambda val: self.speed_label.config(text=f"{val}%"))
         
+        # Real-time control status
+        ttk.Separator(control_frame, orient='horizontal').grid(
+            row=7, column=0, columnspan=5, pady=10, sticky='ew')
+        
+        self.live_status_label = tk.Label(control_frame, 
+                                          text="⚡ Real-time Control: Move sliders to control robot immediately", 
+                                          font=('Arial', 9, 'bold'),
+                                          fg='orange')
+        self.live_status_label.grid(row=8, column=0, columnspan=5, padx=5, pady=5)
+        
         # ===== PRESET POSITIONS FRAME =====
         preset_frame = ttk.LabelFrame(self.root, text="Preset Positions", padding=10)
         preset_frame.grid(row=1, column=1, padx=10, pady=5, sticky='nsew')
@@ -187,11 +200,14 @@ class PiperControlGUI:
         button_frame = tk.Frame(self.root, bg='#e0e0e0', padx=10, pady=10)
         button_frame.grid(row=3, column=0, columnspan=2, padx=10, pady=10, sticky='ew')
         
-        self.move_btn = ttk.Button(button_frame, text="▶ Move to Position", 
+        self.move_btn = ttk.Button(button_frame, text="↻ Sync Position", 
                                    command=self.move_robot,
                                    style='Success.TButton')
         self.move_btn.grid(row=0, column=0, padx=10, pady=5, ipadx=20, ipady=10)
         self.move_btn.config(state='disabled')
+        
+        tk.Label(button_frame, text="(Real-time mode: Robot moves as you slide)", 
+                font=('Arial', 8, 'italic'), fg='gray').grid(row=1, column=0, columnspan=3)
         
         ttk.Button(button_frame, text="⏸ Stop Movement", 
                   command=self.stop_movement).grid(row=0, column=1, padx=10, pady=5, ipadx=20, ipady=10)
@@ -228,9 +244,13 @@ class PiperControlGUI:
         self.root.update_idletasks()
         
     def update_joint_value(self, idx, value):
-        """Update joint value when slider moves"""
+        """Update joint value when slider moves - triggers immediate robot movement"""
         self.joint_values[idx] = float(value)
         self.value_labels[idx].config(text=f"{float(value):.0f}°")
+        
+        # Mark position as changed for real-time control
+        if self.connected:
+            self.position_changed = True
         
     def connect_robot(self):
         """Connect to robot"""
@@ -255,6 +275,9 @@ class PiperControlGUI:
             self.move_btn.config(state='normal')
             
             self.log("✓ Connected and motors enabled")
+            
+            # Start real-time control thread
+            self.start_live_control()
             
             # Read initial position
             self.read_position()
@@ -328,11 +351,52 @@ class PiperControlGUI:
             except:
                 break
                 
+    def start_live_control(self):
+        """Start real-time control thread automatically when connected"""
+        if self.live_control_thread is None or not self.live_control_thread.is_alive():
+            self.live_control_thread = threading.Thread(
+                target=self.live_control_loop, daemon=True)
+            self.live_control_thread.start()
+            self.log("⚡ Real-time control ACTIVE - Robot responds to slider changes")
+            
+    def live_control_loop(self):
+        """Background loop for real-time control - sends commands continuously"""
+        update_rate = 0.05  # 20 Hz update rate for smoother control
+        
+        while self.connected:
+            try:
+                # Only send if position has changed
+                if self.position_changed:
+                    # Convert degrees to SDK units
+                    target_units = [round(deg * 1000) for deg in self.joint_values]
+                    
+                    # Check if values actually changed from last sent
+                    if target_units != self.last_sent_values:
+                        speed = self.speed_slider.get()
+                        
+                        # Set control mode and send command
+                        self.piper.MotionCtrl_2(0x01, 0x01, speed, 0x00)
+                        time.sleep(0.005)
+                        self.piper.JointCtrl(*target_units)
+                        
+                        self.last_sent_values = target_units.copy()
+                        self.position_changed = False
+                        
+                time.sleep(update_rate)
+                
+            except Exception as e:
+                self.log(f"Real-time control error: {e}")
+                break
+                
     def load_preset(self, positions):
-        """Load preset position into sliders"""
+        """Load preset position into sliders - triggers immediate movement"""
         for i, pos in enumerate(positions):
             self.sliders[i].set(pos)
         self.log(f"Preset loaded: {positions}")
+        
+        # Trigger immediate movement
+        if self.connected:
+            self.position_changed = True
         
     def save_custom_preset(self):
         """Save current slider values as custom preset"""
@@ -350,34 +414,14 @@ class PiperControlGUI:
                                  "No custom preset saved yet.")
             
     def move_robot(self):
-        """Move robot to target position"""
+        """Force immediate movement to current slider positions"""
         if not self.connected:
             messagebox.showwarning("Not Connected", "Connect to robot first")
             return
             
-        speed = self.speed_slider.get()
-        
-        # Convert degrees to SDK units (0.001 degrees)
-        target_units = [round(deg * 1000) for deg in self.joint_values]
-        
-        self.log(f"Moving to: {[f'{v:.0f}°' for v in self.joint_values]} @ {speed}% speed")
-        
-        try:
-            # Set control mode
-            self.piper.MotionCtrl_2(0x01, 0x01, speed, 0x00)
-            time.sleep(0.05)
-            
-            # Send joint command
-            self.piper.JointCtrl(*target_units)
-            
-            self.log("✓ Movement command sent")
-            
-            # Update position after movement
-            self.root.after(2000, self.read_position)
-            
-        except Exception as e:
-            self.log(f"✗ Movement failed: {e}")
-            messagebox.showerror("Movement Error", f"Failed to move robot:\n{e}")
+        # Trigger immediate movement
+        self.position_changed = True
+        self.log(f"Manual trigger: Moving to {[f'{v:.0f}°' for v in self.joint_values]}")
             
     def stop_movement(self):
         """Stop robot movement"""
