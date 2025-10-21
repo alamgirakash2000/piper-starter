@@ -40,8 +40,8 @@ class PiperControlGUI:
     def __init__(self, root):
         self.root = root
         self.root.title("Piper Robot Control Panel")
-        self.root.geometry("900x750")
-        self.root.resizable(False, False)
+        self.root.geometry("1200x900")
+        self.root.resizable(True, True)
         
         # Robot interface
         self.piper = None
@@ -86,7 +86,7 @@ class PiperControlGUI:
         
         # ===== JOINT CONTROL FRAME =====
         control_frame = ttk.LabelFrame(self.root, text="Joint Control (degrees)", padding=10)
-        control_frame.grid(row=1, column=0, padx=10, pady=5, sticky='nsew')
+        control_frame.grid(row=1, column=0, rowspan=2, padx=10, pady=5, sticky='nsew')
         
         self.sliders = []
         self.value_labels = []
@@ -174,9 +174,55 @@ class PiperControlGUI:
         ttk.Button(preset_frame, text="Load Custom", width=20,
                   command=self.load_custom_preset).grid(row=row, column=0, padx=5, pady=3)
         
+        # ===== GRIPPER CONTROL FRAME =====
+        gripper_frame = ttk.LabelFrame(self.root, text="Gripper Control", padding=10)
+        gripper_frame.grid(row=2, column=1, padx=10, pady=5, sticky='nsew')
+        
+        # Gripper quick buttons
+        tk.Label(gripper_frame, text="Quick Actions:", 
+                font=('Arial', 9, 'bold')).grid(row=0, column=0, columnspan=2, pady=5)
+        
+        ttk.Button(gripper_frame, text="🔓 Open Gripper", width=20,
+                  command=self.open_gripper).grid(row=1, column=0, padx=5, pady=5)
+        
+        ttk.Button(gripper_frame, text="🔒 Close Gripper", width=20,
+                  command=self.close_gripper).grid(row=2, column=0, padx=5, pady=5)
+        
+        ttk.Separator(gripper_frame, orient='horizontal').grid(
+            row=3, column=0, columnspan=2, pady=10, sticky='ew')
+        
+        # Gripper position slider
+        tk.Label(gripper_frame, text="Position Control:", 
+                font=('Arial', 9, 'bold')).grid(row=4, column=0, columnspan=2, pady=5)
+        
+        tk.Label(gripper_frame, text="Close").grid(row=5, column=0, sticky='w', padx=5)
+        
+        self.gripper_slider = tk.Scale(gripper_frame, from_=0, to=800000, 
+                                      orient='horizontal', length=200, resolution=10000)
+        self.gripper_slider.set(0)
+        self.gripper_slider.grid(row=6, column=0, columnspan=2, padx=5, pady=5)
+        
+        tk.Label(gripper_frame, text="Open").grid(row=7, column=0, sticky='w', padx=5)
+        
+        ttk.Button(gripper_frame, text="Move to Position", width=20,
+                  command=self.move_gripper_to_position).grid(row=8, column=0, padx=5, pady=10)
+        
+        # Gripper status display
+        ttk.Separator(gripper_frame, orient='horizontal').grid(
+            row=9, column=0, columnspan=2, pady=10, sticky='ew')
+        
+        tk.Label(gripper_frame, text="Status:", 
+                font=('Arial', 9, 'bold')).grid(row=10, column=0, sticky='w', padx=5)
+        
+        self.gripper_status_label = tk.Label(gripper_frame, text="---", 
+                                            font=('Arial', 9), 
+                                            bg='lightgray', relief='sunken',
+                                            width=20)
+        self.gripper_status_label.grid(row=11, column=0, columnspan=2, padx=5, pady=5)
+        
         # ===== CURRENT POSITION DISPLAY =====
         position_frame = ttk.LabelFrame(self.root, text="Current Robot Position", padding=10)
-        position_frame.grid(row=2, column=0, columnspan=2, padx=10, pady=5, sticky='ew')
+        position_frame.grid(row=3, column=0, columnspan=2, padx=10, pady=5, sticky='ew')
         
         self.position_labels = []
         for i in range(6):
@@ -188,6 +234,14 @@ class PiperControlGUI:
             pos_label.grid(row=0, column=i*2+1, padx=5)
             self.position_labels.append(pos_label)
         
+        # Add gripper position display
+        tk.Label(position_frame, text="Gripper:", 
+                font=('Arial', 9, 'bold')).grid(row=1, column=0, padx=5, pady=5)
+        self.gripper_position_label = tk.Label(position_frame, text="---", 
+                            font=('Arial', 9), width=10,
+                            bg='lightblue', relief='sunken')
+        self.gripper_position_label.grid(row=1, column=1, columnspan=2, padx=5, pady=5, sticky='w')
+        
         ttk.Button(position_frame, text="↻ Refresh", 
                   command=self.read_position).grid(row=0, column=12, padx=10)
         
@@ -198,7 +252,7 @@ class PiperControlGUI:
         
         # ===== CONTROL BUTTONS =====
         button_frame = tk.Frame(self.root, bg='#e0e0e0', padx=10, pady=10)
-        button_frame.grid(row=3, column=0, columnspan=2, padx=10, pady=10, sticky='ew')
+        button_frame.grid(row=4, column=0, columnspan=2, padx=10, pady=10, sticky='ew')
         
         self.move_btn = ttk.Button(button_frame, text="↻ Sync Position", 
                                    command=self.move_robot,
@@ -218,7 +272,7 @@ class PiperControlGUI:
         
         # ===== STATUS LOG =====
         log_frame = ttk.LabelFrame(self.root, text="Status Log", padding=5)
-        log_frame.grid(row=4, column=0, columnspan=2, padx=10, pady=5, sticky='nsew')
+        log_frame.grid(row=5, column=0, columnspan=2, padx=10, pady=5, sticky='nsew')
         
         self.log_text = tk.Text(log_frame, height=8, width=100, 
                                bg='black', fg='lightgreen', 
@@ -231,8 +285,13 @@ class PiperControlGUI:
         self.log_text.config(yscrollcommand=scrollbar.set)
         
         # Configure grid weights
-        self.root.grid_rowconfigure(1, weight=1)
-        self.root.grid_columnconfigure(0, weight=1)
+        self.root.grid_rowconfigure(1, weight=3)  # Joint control row (spans 1-2)
+        self.root.grid_rowconfigure(2, weight=0)  # Part of joint control span
+        self.root.grid_rowconfigure(3, weight=0)  # Position display row
+        self.root.grid_rowconfigure(4, weight=0)  # Control buttons
+        self.root.grid_rowconfigure(5, weight=1)  # Status log
+        self.root.grid_columnconfigure(0, weight=2)  # Left column (joint control)
+        self.root.grid_columnconfigure(1, weight=1)  # Right column (presets/gripper)
         
         self.log("GUI initialized. Ready to connect.")
         
@@ -265,7 +324,9 @@ class PiperControlGUI:
             time.sleep(0.5)
             
             self.log("Enabling motors...")
-            self.piper.EnableArm(7)
+            # Use EnablePiper() for V2 interface
+            while not self.piper.EnablePiper():
+                time.sleep(0.01)
             time.sleep(0.5)
             
             self.connected = True
@@ -327,6 +388,24 @@ class PiperControlGUI:
             
             for i, pos in enumerate(raw_positions):
                 self.position_labels[i].config(text=f"{pos}")
+            
+            # Read gripper status
+            try:
+                gripper = self.piper.GetArmGripperMsgs()
+                gripper_pos = gripper.gripper_state.grippers_angle
+                
+                # Update gripper status label in control panel (0 = closed, 800000 = open)
+                if gripper_pos < 100000:
+                    self.gripper_status_label.config(text=f"Closed ({gripper_pos})", bg='lightcoral')
+                elif gripper_pos > 700000:
+                    self.gripper_status_label.config(text=f"Open ({gripper_pos})", bg='lightgreen')
+                else:
+                    self.gripper_status_label.config(text=f"Position: {gripper_pos}", bg='lightyellow')
+                
+                # Update gripper position in position display
+                self.gripper_position_label.config(text=f"{gripper_pos}")
+            except:
+                pass  # Gripper reading may fail, don't interrupt joint reading
                 
         except Exception as e:
             self.log(f"Error reading position: {e}")
@@ -436,6 +515,55 @@ class PiperControlGUI:
                                                   "Execute emergency stop?"):
             self.log("⚠ EMERGENCY STOP")
             self.disconnect_robot()
+    
+    def open_gripper(self):
+        """Open gripper fully"""
+        if not self.connected:
+            messagebox.showwarning("Not Connected", "Connect to robot first")
+            return
+        
+        try:
+            self.log("🔓 Opening gripper...")
+            self.piper.GripperCtrl(800000, 1000, 0x01, 0)
+            self.gripper_slider.set(800000)
+            self.gripper_status_label.config(text="Open", bg='lightgreen')
+        except Exception as e:
+            self.log(f"✗ Gripper open error: {e}")
+            
+    def close_gripper(self):
+        """Close gripper fully"""
+        if not self.connected:
+            messagebox.showwarning("Not Connected", "Connect to robot first")
+            return
+        
+        try:
+            self.log("🔒 Closing gripper...")
+            self.piper.GripperCtrl(0, 1000, 0x01, 0)
+            self.gripper_slider.set(0)
+            self.gripper_status_label.config(text="Closed", bg='lightcoral')
+        except Exception as e:
+            self.log(f"✗ Gripper close error: {e}")
+            
+    def move_gripper_to_position(self):
+        """Move gripper to slider position"""
+        if not self.connected:
+            messagebox.showwarning("Not Connected", "Connect to robot first")
+            return
+        
+        try:
+            position = int(self.gripper_slider.get())
+            self.log(f"Moving gripper to position: {position}")
+            self.piper.GripperCtrl(position, 1000, 0x01, 0)
+            
+            # Update status (0 = closed, 800000 = open)
+            if position < 100000:
+                self.gripper_status_label.config(text="Closed", bg='lightcoral')
+            elif position > 700000:
+                self.gripper_status_label.config(text="Open", bg='lightgreen')
+            else:
+                self.gripper_status_label.config(text=f"Position: {position}", bg='lightyellow')
+        except Exception as e:
+            self.log(f"✗ Gripper position error: {e}")
 
 # ============================================================================
 # MAIN

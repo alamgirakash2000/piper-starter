@@ -111,8 +111,9 @@ bash gui/launch_gui.sh
 
 **GUI Features:**
 - Visual sliders for all 6 joints
+- Gripper control (open/close buttons and position slider)
 - Preset positions (Reset, Stand, Rest, Ready)
-- Real-time position monitoring
+- Real-time position monitoring (joints + gripper)
 - Speed control
 - Custom preset save/load
 

@@ -18,6 +18,12 @@ A graphical user interface for controlling the Piper robotic arm with real-time 
 - **Ready**: Ready for operation [0°, 30°, -30°, 0°, 20°, 0°]
 - **Custom Preset**: Save and load custom positions
 
+### Gripper Control
+- **🔓 Open Gripper**: Instantly open the gripper to maximum position (800000)
+- **🔒 Close Gripper**: Close the gripper to fully closed position (0)
+- **Position Slider**: Fine control of gripper position (0 = closed, 800000 = open)
+- **Status Display**: Real-time gripper position and state feedback
+
 ### Live Monitoring
 - **Current Position Display**: Real-time robot joint positions
 - **Auto-refresh**: Optional 1Hz position monitoring
@@ -82,6 +88,13 @@ python3 gui/robot_control_gui.py
    - Set sliders to desired position
    - Click "Save Current" in Custom Preset section
    - Click "Load Custom" to restore later
+
+6. **Control Gripper**
+   - Click "🔓 Open Gripper" to fully open
+   - Click "🔒 Close Gripper" to fully close
+   - Or use the position slider for fine control
+   - Click "Move to Position" to move gripper to slider value
+   - Gripper status updates automatically with position refresh
 
 ## Joint Limits
 
@@ -168,6 +181,8 @@ The current position display shows encoder values from the robot. These are inte
 4. **Auto-refresh**: Enable when tuning positions to see real-time feedback
 5. **Intermediate Positions**: Move to preset positions before large movements
 6. **Teaching Mode**: Use live control with auto-refresh for position teaching
+7. **Gripper Control**: Test gripper open/close without objects first
+8. **Gripper Position**: Use slider for partial opening when gripping delicate objects
 
 ## Keyboard Shortcuts
 

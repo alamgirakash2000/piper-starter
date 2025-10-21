@@ -75,8 +75,10 @@ try:
     print("✓ Connection established")
     
     print("\nEnabling motors...")
-    piper.EnableArm(7)  # Enable all 7 motors (6 joints + gripper)
-    time.sleep(1)
+    # Use EnablePiper() for V2 interface - it returns True when successful
+    while not piper.EnablePiper():
+        time.sleep(0.01)
+    time.sleep(0.5)
     print("✓ Motors enabled")
     
     # ------------------------------------------------------------------------
@@ -246,14 +248,14 @@ try:
         time.sleep(2)
         
         gripper_status = piper.GetArmGripperMsgs()
-        print(f"Gripper angle: {gripper_status.grippers_angle}")
+        print(f"Gripper status: {gripper_status}")
         
         print("\n→ Opening gripper...")
         piper.GripperCtrl(0, 1000, 0x01, 0)
         time.sleep(2)
         
         gripper_status = piper.GetArmGripperMsgs()
-        print(f"Gripper angle: {gripper_status.grippers_angle}")
+        print(f"Gripper status: {gripper_status}")
         
         print("✓ Gripper control successful")
         

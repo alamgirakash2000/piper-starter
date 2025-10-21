@@ -25,8 +25,10 @@ except Exception as e:
 # Enable the robot
 print("\n2. Enabling robot...")
 try:
-    piper.EnableArm(7)  # Enable all 7 joints (6 arm joints + gripper)
-    time.sleep(1)
+    # Use EnablePiper() for V2 interface
+    while not piper.EnablePiper():
+        time.sleep(0.01)
+    time.sleep(0.5)
     print("✓ Robot enabled!")
 except Exception as e:
     print(f"✗ Enable failed: {e}")
